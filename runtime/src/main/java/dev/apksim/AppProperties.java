@@ -31,7 +31,9 @@ public final class AppProperties {
       case "java.vm.name" -> "Dalvik";
       case "java.vm.version" -> "2.1.0";
       case "java.vm.vendor" -> "The Android Project";
+      case "java.vendor" -> "The Android Project";
       case "java.specification.name" -> "Dalvik Core Library";
+      case "java.specification.vendor" -> "The Android Project";
       default -> null;
     };
   }

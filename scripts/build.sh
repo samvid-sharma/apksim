@@ -14,7 +14,8 @@ mkdir -p "$ROOT/work/classes"
 # Signatures of libraries that APKs bring (libwebrtc), compiled against but not packaged.
 rm -rf "$ROOT/work/stubs"
 mkdir -p "$ROOT/work/stubs"
-"$JDK/bin/javac" -nowarn -Xlint:none --release 22 -cp "$CP" -d "$ROOT/work/stubs" $(find "$ROOT/runtime/stubs" -name "*.java")
+find "$ROOT/runtime/stubs" -name "*.java" | sed "s/.*/\"&\"/" > "$ROOT/work/stub-sources.txt"
+"$JDK/bin/javac" -nowarn -Xlint:none --release 22 -cp "$CP" -d "$ROOT/work/stubs" @"$ROOT/work/stub-sources.txt"
 find "$ROOT/runtime/src/main/java" -name "*.java" | sed "s/.*/\"&\"/" > "$ROOT/work/sources.txt"
 "$JDK/bin/javac" -nowarn -Xlint:none --release 22 -cp "$CP:$ROOT/work/stubs" -d "$ROOT/work/classes" @"$ROOT/work/sources.txt"
 cp -R "$ROOT/runtime/src/main/resources/." "$ROOT/work/classes/"

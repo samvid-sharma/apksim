@@ -3618,14 +3618,16 @@ final class MethodTranslator implements Opcodes {
       return;
     }
     if (opcode == INVOKESTATIC
-        && (owner.startsWith("com/sun/jna/") || owner.startsWith("androidx/multidex/") || owner.startsWith("android/support/multidex/"))
+        && (owner.startsWith("com/sun/jna/") || owner.startsWith("androidx/multidex/")
+            || owner.startsWith("android/support/multidex/") || owner.startsWith("io/realm/"))
         && "java/lang/System".equals(ownerName)
         && "getProperty".equals(m.name())
         && ("(Ljava/lang/String;)Ljava/lang/String;".equals(m.descriptor())
             || "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;".equals(m.descriptor()))) {
-      // Android os.name/java.vm.name for JNA (Platform.isAndroid()), and java.vm.version for MultiDex, which unpacks the
-      // APK's DEX files onto the app's path (AppLoader) for a VM before 2.1; other code (e.g. Objenesis/Mockito) keeps
-      // HotSpot values.
+      // Android os.name/java.vm.name for JNA (Platform.isAndroid()), java.vm.version for MultiDex (which unpacks the
+      // APK's DEX files onto the app's path (AppLoader) for a VM before 2.1), and java.specification.vendor for
+      // Realm Kotlin (which falls back to desktop io.realm.kotlin.jvm.SoLoader otherwise); other code (e.g.
+      // Objenesis/Mockito) keeps HotSpot values.
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppProperties", "getProperty", m.descriptor(), false);
       return;
     }

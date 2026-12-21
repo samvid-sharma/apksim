@@ -1326,6 +1326,53 @@ static ADirent *s_readdir(DIR *d) {
   return &t_dirent;
 }
 
+static int s_posix_fallocate(int fd, off_t offset, off_t len) {
+  if (offset < 0 || len <= 0) return bionic_errno_to_android(EINVAL);
+  if (offset > INT64_MAX - len) return bionic_errno_to_android(EFBIG);
+  int saved = errno;
+  int fl = fcntl(fd, F_GETFL);
+  if (fl < 0) {
+    int e = errno;
+    errno = saved;
+    return bionic_errno_to_android(e);
+  }
+  if ((fl & O_ACCMODE) == O_RDONLY) {
+    errno = saved;
+    return bionic_errno_to_android(EBADF);
+  }
+  struct stat st;
+  if (fstat(fd, &st) != 0) {
+    int e = errno;
+    errno = saved;
+    return bionic_errno_to_android(e);
+  }
+  if (!S_ISREG(st.st_mode)) {
+    errno = saved;
+    return bionic_errno_to_android(S_ISFIFO(st.st_mode) ? ESPIPE : ENODEV);
+  }
+  off_t end = offset + len;
+  if (end > st.st_size) {
+    fstore_t store = {
+        .fst_flags = F_ALLOCATECONTIG | F_ALLOCATEALL,
+        .fst_posmode = F_PEOFPOSMODE,
+        .fst_offset = 0,
+        .fst_length = end - st.st_size,
+        .fst_bytesalloc = 0,
+    };
+    if (fcntl(fd, F_PREALLOCATE, &store) != 0) {
+      store.fst_flags = F_ALLOCATEALL;
+      fcntl(fd, F_PREALLOCATE, &store);
+    }
+    if (ftruncate(fd, end) != 0) {
+      int e = errno;
+      errno = saved;
+      return bionic_errno_to_android(e);
+    }
+  }
+  errno = saved;
+  return 0;
+}
+
 static FILE *a_stdin, *a_stdout, *a_stderr;
 static size_t s_fwrite(const void *p, size_t a, size_t b, FILE *f) { return fwrite(p, a, b, bionic_file(f)); }
 // FORTIFY's fwrite (React Native's glog writes through it): bionic aborts when the write would read past the buffer.
@@ -1933,7 +1980,7 @@ static const Entry table[] = {
     E("pthread_atfork", s_atfork), E("__register_atfork", s_atfork), E("gettid", bionic_gettid),
     E("stat", s_stat), E("lstat", s_lstat), E("fstat", s_fstat), E("fstatat", s_fstatat), E("fstatat64", s_fstatat), E("stat64", s_stat), E("lstat64", s_lstat), E("fstat64", s_fstat),
     E("access", s_access), E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
-    E("readdir", s_readdir), E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),
+    E("readdir", s_readdir), E("readdir64", s_readdir), E("posix_fallocate", s_posix_fallocate), E("posix_fallocate64", s_posix_fallocate), E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),
     E("mmap", s_mmap), E("mmap64", s_mmap), E("mprotect", s_mprotect), E("mremap", s_mremap), E("madvise", s_madvise), E("mincore", s_mincore), E("sysconf", s_sysconf), E("getauxval", s_getauxval),
     E("clock_gettime", s_clock_gettime), E("clock_getres", s_clock_getres), E("syscall", s_syscall), E("prctl", s_prctl),
     E("__memcpy_chk", s_memcpy_chk), E("__memmove_chk", s_memmove_chk), E("__memset_chk", s_memset_chk), E("__strlen_chk", s_strlen_chk),
