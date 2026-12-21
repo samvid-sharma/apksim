@@ -102,4 +102,18 @@ public class ShadowSimInputManagerGlobal extends ShadowInputManagerGlobal {
     Application app = RuntimeEnvironment.getApplication();
     return app != null ? app.getSystemService(android.os.VibratorManager.class) : null;
   }
+
+  /**
+   * Compatibility helper called by the {@code android.hardware.input.InputManager.getInstance()} method synthesized by
+   * {@link FrameworkFlattener}. Espresso 3.5.x reflects on {@code InputManager.getInstance()}, which Android removed
+   * in API 34 in favor of {@link InputManagerGlobal#getInstance()}.
+   */
+  public static android.hardware.input.InputManager inputManagerInstance() {
+    Application app = RuntimeEnvironment.getApplication();
+    if (app != null) {
+      android.hardware.input.InputManager im = app.getSystemService(android.hardware.input.InputManager.class);
+      if (im != null) return im;
+    }
+    return new android.hardware.input.InputManager(app);
+  }
 }

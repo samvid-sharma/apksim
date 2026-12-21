@@ -353,6 +353,8 @@ public class SimRunner extends RobolectricTestRunner {
       TimeZones.applyLaunchZone();  // --timezone: the JDK's, android.icu's and user.timezone (Joda-Time)
       // --clock: before the Application and its startup providers run, so nothing they cache saw real time.
       SimClock.applyLaunchOption();
+      // --prop NAME=VALUE: system properties visible from Application.onCreate() onward.
+      AdbShell.applyLaunchProps();
       manifest = AppInfo.fastManifest(manifest);
       RunnerApplication.noteManifest(manifest);  // before Robolectric puts the configured Application in its place
       // --network-profile offline: no network from the start, so Application.onCreate sees none (Host's and tests').
@@ -504,6 +506,7 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.Thermal")) Thermal.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimNotificationManager")) ShadowSimNotificationManager.resetSim();
       if (isLoaded(loader, "dev.apksim.SimServices")) SimServices.reset();
+      if (isLoaded(loader, "dev.apksim.SimMediaSession")) SimMediaSession.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimJobScheduler")) ShadowSimJobScheduler.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimCookieManager")) ShadowSimCookieManager.reset();
       if (isLoaded(loader, "dev.apksim.webview.Mac")) dev.apksim.webview.Mac.reset();
@@ -746,6 +749,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.content.BroadcastReceiver", "dev.apksim.ShadowSimBroadcastReceiver", "0"},
       {"android.media.AudioManager", "dev.apksim.SystemBroadcasts$ShadowSimAudioManager", "0"},
       {"android.media.session.MediaSessionManager", "dev.apksim.VolumeKeys$ShadowSimMediaSessionManager", "0"},
+      {"android.media.session.MediaController", "dev.apksim.SimMediaSession$ShadowSimMediaController", "0"},
       {"android.net.wifi.WifiManager", "dev.apksim.SimWifi$ShadowSimWifiManager", "0"},
       {"android.app.JobSchedulerImpl", "dev.apksim.ShadowSimJobScheduler", "0"},
       {"android.os.Process", "dev.apksim.ShadowSimProcess", "0"},

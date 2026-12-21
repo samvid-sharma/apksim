@@ -1,16 +1,21 @@
 package dev.apksim;
 
+import android.content.Context;
 import android.media.AudioManager;
 import android.media.Session2Token;
+import android.media.session.ISession;
 import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
+import android.os.Bundle;
 import android.view.KeyEvent;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.RealObject;
 import org.robolectric.shadows.ShadowMediaSessionManager;
+import org.robolectric.util.ReflectionHelpers;
 
 /**
  * A device's default handling of volume keys the app does not consume (issue 755): PhoneWindow hands them to the media
@@ -24,6 +29,16 @@ public final class VolumeKeys {
 
   @Implements(MediaSessionManager.class)
   public static class ShadowSimMediaSessionManager extends ShadowMediaSessionManager {
+    @RealObject private MediaSessionManager realManager;
+
+    @Implementation
+    protected ISession createSession(
+        MediaSession.CallbackStub cbStub, String tag, Bundle sessionInfo, String overridePackageName) {
+      Context ctx = realManager != null ? ReflectionHelpers.getField(realManager, "mContext") : null;
+      String pkg = ctx != null ? ctx.getPackageName()
+          : org.robolectric.RuntimeEnvironment.getApplication().getPackageName();
+      return SimMediaSession.createSession(pkg, overridePackageName, cbStub, tag, sessionInfo);
+    }
     @Implementation
     protected void dispatchVolumeKeyEvent(KeyEvent event, int stream, boolean musicOnly) {
       press(event, musicOnly ? AudioManager.STREAM_MUSIC : stream);

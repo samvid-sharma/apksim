@@ -247,6 +247,7 @@ Common options (each is listed with its values in the README, "Devices and launc
   --no-activity                 start the app with no activity: its process alone, as for a bind (docs/multi-app.md)
   --peer OTHER.apk              another app on the device, known from the app's first line (repeatable)
   --appearance dark|light, --locale xx-YY, --timezone ZONE, --font-scale N
+  --prop NAME=VALUE             set an Android SystemProperties value before launch (repeatable)
   --engine apksim|droidsim      droidsim: run the app with your own Android CLI's preview simulator instead, for an app
                                 apksim cannot run; Google's tool, not part of apksim (docs/droidsim-engine.md)
   --control PORT|auto           command channel (scripts/drive.py, scripts/ctl.py)
@@ -784,6 +785,10 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --setting)
       [[ "$2" =~ ^(global|secure|system):[^=]+= ]] || { echo "--setting takes global|secure|system:KEY=VALUE" >&2; exit 2; }
       EXTRA+=("-Dapksim.setting.${SETTING_N:-0}=$2"); SETTING_N=$((${SETTING_N:-0} + 1)); shift 2 ;;
+    # An Android SystemProperties value set before the app starts (repeatable), as `adb shell setprop` would (AdbShell.java).
+    --prop)
+      [[ "$2" == *=* ]] || { echo "--prop takes NAME=VALUE" >&2; exit 2; }
+      EXTRA+=("-Dapksim.prop.${PROP_N:-0}=$2"); PROP_N=$((${PROP_N:-0} + 1)); shift 2 ;;
     # A broadcast sent to the app's own package after Application.onCreate, before the first activity (repeatable):
     # 'ACTION;es:KEY=VALUE;ez:KEY=true;ei|el|ef:...' (LaunchBroadcasts.java).
     --broadcast)

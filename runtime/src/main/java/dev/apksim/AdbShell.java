@@ -47,9 +47,46 @@ final class AdbShell {
   /** The device's kernel: `uname -a` and SecurityStateManager. */
   static final String KERNEL_VERSION = "6.6.0";
 
-  /** A property set with `setprop` in this process, or null (LogTags reads `log.tag.*` from here). */
+  /** A property set with `setprop` or `--prop` in this process, or null (LogTags reads `log.tag.*` from here). */
   static String setProp(String name) {
     return SET_PROPS.get(name);
+  }
+
+  /** Sets a system property both for `adb shell getprop` / `LogTags` and Android's `SystemProperties.get()`. */
+  static void setSystemProperty(String name, String value) {
+    if (name == null || name.isEmpty()) return;
+    String v = value != null ? value : "";
+    SET_PROPS.put(name, v);
+    org.robolectric.shadows.ShadowSystemProperties.override(name, v);
+  }
+
+  /** Reads a system property from `setprop`/`--prop`, synthetic adb props, or `android.os.SystemProperties`. */
+  static String getSystemProperty(String name, String fallback) {
+    if (name == null || name.isEmpty()) return fallback != null ? fallback : "";
+    String v = SET_PROPS.get(name);
+    if (v != null) return v;
+    Map<String, String> p = props();
+    if (p.containsKey(name)) return p.get(name);
+    try {
+      String sp = android.os.SystemProperties.get(name, "");
+      if (sp != null && !sp.isEmpty()) return sp;
+    } catch (Throwable ignored) {}
+    return fallback != null ? fallback : "";
+  }
+
+  /** Snapshot of all properties set via `--prop` or `setprop`. */
+  static Map<String, String> setPropsSnapshot() {
+    return new TreeMap<>(SET_PROPS);
+  }
+
+  /** Applies repeatable `--prop NAME=VALUE` launch options (`-Dapksim.prop.N`) before `Application.onCreate()`. */
+  static void applyLaunchProps() {
+    for (int i = 0; ; i++) {
+      String s = System.getProperty("apksim.prop." + i);
+      if (s == null) break;
+      int eq = s.indexOf('=');
+      if (eq > 0) setSystemProperty(s.substring(0, eq), s.substring(eq + 1));
+    }
   }
 
   private static final Map<String, String> SET_PROPS = new ConcurrentHashMap<>();
@@ -468,7 +505,7 @@ final class AdbShell {
       }
       case "setprop" -> {
         if (args.size() < 2) return usage("setprop NAME VALUE");
-        SET_PROPS.put(args.get(0), args.get(1));
+        setSystemProperty(args.get(0), args.get(1));
         return 0;
       }
       case "input" -> {
@@ -616,11 +653,10 @@ final class AdbShell {
   }
 
   private int getprop(List<String> args) throws IOException {
-    Map<String, String> props = props();
     if (args.isEmpty()) {
-      for (Map.Entry<String, String> e : props.entrySet()) print("[" + e.getKey() + "]: [" + e.getValue() + "]\n");
+      for (Map.Entry<String, String> e : props().entrySet()) print("[" + e.getKey() + "]: [" + e.getValue() + "]\n");
     } else {
-      print(props.getOrDefault(args.get(0), args.size() > 1 ? args.get(1) : "") + "\n");
+      print(getSystemProperty(args.get(0), args.size() > 1 ? args.get(1) : "") + "\n");
     }
     return 0;
   }

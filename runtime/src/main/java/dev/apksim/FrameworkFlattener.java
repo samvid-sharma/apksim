@@ -91,7 +91,7 @@ public final class FrameworkFlattener {
   private static final String FOR_TYPE_DESC = "Lorg/robolectric/util/reflector/ForType;";
   private static final String DIRECT_DESC = "Lorg/robolectric/util/reflector/Direct;";
   private static final String WITH_NAME_DESC = "Lorg/robolectric/util/reflector/WithType;";
-  private static final String VERSION = "b2-v21";
+  private static final String VERSION = "b2-v22";
   /** Classes whose static fields live in {@code X$ApksimStatics} (see the class comment). */
   private static final Set<String> STATICS_APART = Set.of("org/ccil/cowan/tagsoup/HTMLScanner");
   private static final String STATICS_SUFFIX = "$ApksimStatics";
@@ -751,6 +751,8 @@ public final class FrameworkFlattener {
                 rewritten = rewriteSystemServiceRegistry(rewritten, lazyRegistry.cacheSize);
               } else if (name.equals("android/graphics/Typeface.class")) {
                 rewritten = rewriteTypeface(rewritten);
+              } else if (name.equals("android/hardware/input/InputManager.class")) {
+                rewritten = addInputManagerGetInstance(rewritten);
               }
               rewritten = internals.redirect(rewritten);
               out.add(new RewrittenEntry(name, rewritten));
@@ -2101,6 +2103,49 @@ public final class FrameworkFlattener {
           return null;
         }
         return mv;
+      }
+    }, 0);
+    return cw.toByteArray();
+  }
+
+  /**
+   * Restores {@code public static InputManager getInstance()} on API 34+ {@code android.hardware.input.InputManager}
+   * so older Espresso versions (e.g. 3.5.x) that reflectively call {@code InputManager.getInstance()} work on API 37.
+   */
+  private static byte[] addInputManagerGetInstance(byte[] bytes) {
+    ClassReader cr = new ClassReader(bytes);
+    ClassWriter cw = new ClassWriter(cr, 0);
+    final boolean[] present = {false};
+    cr.accept(new ClassVisitor(ASM, cw) {
+      @Override
+      public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+        if ("getInstance".equals(name) && "()Landroid/hardware/input/InputManager;".equals(desc)) {
+          present[0] = true;
+        }
+        return super.visitMethod(access, name, desc, sig, ex);
+      }
+
+      @Override
+      public void visitEnd() {
+        if (!present[0]) {
+          MethodVisitor mv = super.visitMethod(
+              Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+              "getInstance",
+              "()Landroid/hardware/input/InputManager;",
+              null,
+              null);
+          mv.visitCode();
+          mv.visitMethodInsn(
+              Opcodes.INVOKESTATIC,
+              "dev/apksim/ShadowSimInputManagerGlobal",
+              "inputManagerInstance",
+              "()Landroid/hardware/input/InputManager;",
+              false);
+          mv.visitInsn(Opcodes.ARETURN);
+          mv.visitMaxs(1, 0);
+          mv.visitEnd();
+        }
+        super.visitEnd();
       }
     }, 0);
     return cw.toByteArray();

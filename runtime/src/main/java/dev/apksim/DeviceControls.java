@@ -642,8 +642,26 @@ final class DeviceControls {
         return push(String.join(" ", java.util.Arrays.copyOfRange(a, 1, a.length)));
       }
       case "jobs", "services", "alarms" -> {
-        // jobs [run ID] | services | alarms: background work the app scheduled (BackgroundWork).
+        // jobs [run ID] | services | alarms [detail | fire [due|all|INDEX]]: background work (BackgroundWork).
         return background().run(a);
+      }
+      case "prop", "setprop", "getprop" -> {
+        // prop [NAME [VALUE]] | setprop NAME [VALUE] | getprop [NAME [DEFAULT]]
+        if (a[0].equals("getprop") || (a[0].equals("prop") && a.length <= 2)) {
+          if (a.length < 2) {
+            java.util.Map<String, String> snap = AdbShell.setPropsSnapshot();
+            if (snap.isEmpty()) return "none";
+            java.util.List<String> out = new java.util.ArrayList<>(snap.size());
+            snap.forEach((k, v) -> out.add(k + "=" + v));
+            return String.join(" ; ", out);
+          }
+          return AdbShell.getSystemProperty(a[1], a.length > 2 ? a[2] : "");
+        }
+        if (a.length < 2) return "usage: setprop NAME [VALUE]";
+        String val = a.length == 2 ? "" : String.join(" ", java.util.Arrays.copyOfRange(a, 2, a.length));
+        if (val.equals("\"\"") || val.equals("''")) val = "";
+        AdbShell.setSystemProperty(a[1], val);
+        return "ok";
       }
       case "keyboard" -> {
         // keyboard soft on|off: a software keyboard for text fields (off: a hardware keyboard is connected);

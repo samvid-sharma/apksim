@@ -216,7 +216,7 @@ final class BackgroundWork {
     System.err.println("[apksim] job " + id + " finished");
   }
 
-  /** jobs | jobs run ID | services | alarms */
+  /** jobs | jobs run ID | services | alarms [detail | fire [due|all|INDEX]] */
   String run(String[] a) {
     switch (a[0]) {
       case "jobs" -> {
@@ -233,13 +233,89 @@ final class BackgroundWork {
         return services.isEmpty() ? "none" : services.keySet().stream().map(ComponentName::getClassName).collect(java.util.stream.Collectors.joining(", "));
       }
       default -> {
-        List<String> out = new ArrayList<>();
         android.app.AlarmManager am = app.getSystemService(android.app.AlarmManager.class);
-        for (ShadowAlarmManager.ScheduledAlarm s : shadowOf(am).getScheduledAlarms()) {
+        ShadowAlarmManager shadow = shadowOf(am);
+        if (a.length > 1 && a[1].equals("fire")) {
+          return fireAlarms(shadow, a.length > 2 ? a[2] : "due");
+        }
+        if (a.length > 1 && a[1].equals("detail")) {
+          List<String> out = new ArrayList<>();
+          List<ShadowAlarmManager.ScheduledAlarm> all = shadow.getScheduledAlarms();
+          for (int i = 0; i < all.size(); i++) {
+            out.add("#" + i + " " + describeAlarm(all.get(i)));
+          }
+          return out.isEmpty() ? "none" : String.join(" ; ", out);
+        }
+        List<String> out = new ArrayList<>();
+        for (ShadowAlarmManager.ScheduledAlarm s : shadow.getScheduledAlarms()) {
           out.add("type " + s.getType() + " at " + s.getTriggerAtMs() + (s.getIntervalMs() > 0 ? " every " + s.getIntervalMs() + " ms" : ""));
         }
         return out.isEmpty() ? "none" : String.join(" ; ", out);
       }
     }
+  }
+
+  private static boolean isRtc(int type) {
+    return type == android.app.AlarmManager.RTC || type == android.app.AlarmManager.RTC_WAKEUP;
+  }
+
+  private static String describeAlarm(ShadowAlarmManager.ScheduledAlarm s) {
+    StringBuilder sb = new StringBuilder();
+    sb.append("type ").append(s.getType()).append(" at ").append(s.getTriggerAtMs());
+    if (s.getIntervalMs() > 0) sb.append(" every ").append(s.getIntervalMs()).append(" ms");
+    if (s.getTag() != null && !s.getTag().isEmpty()) sb.append(" tag=").append(s.getTag());
+    if (s.operation != null) {
+      org.robolectric.shadows.ShadowPendingIntent spi = shadowOf(s.operation);
+      sb.append(" req=").append(spi.getRequestCode());
+      Intent saved = spi.getSavedIntent();
+      if (saved != null) {
+        if (saved.getAction() != null) sb.append(" action=").append(saved.getAction());
+        if (saved.getComponent() != null) sb.append(" cmp=").append(saved.getComponent().flattenToShortString());
+      }
+    } else if (s.onAlarmListener != null) {
+      sb.append(" listener=").append(s.onAlarmListener.getClass().getSimpleName());
+    }
+    return sb.toString();
+  }
+
+  private String fireAlarms(ShadowAlarmManager shadow, String selector) {
+    List<ShadowAlarmManager.ScheduledAlarm> snapshot = new ArrayList<>(shadow.getScheduledAlarms());
+    if (snapshot.isEmpty()) return "fired 0 (none scheduled)";
+    List<ShadowAlarmManager.ScheduledAlarm> targets = new ArrayList<>();
+    long wallNow = SimClock.currentTimeMillis();
+    long elapsedNow = SystemClock.elapsedRealtime();
+    if (selector.equals("all")) {
+      targets.addAll(snapshot);
+    } else if (selector.equals("due")) {
+      for (ShadowAlarmManager.ScheduledAlarm s : snapshot) {
+        long now = isRtc(s.getType()) ? wallNow : elapsedNow;
+        if (s.getTriggerAtMs() <= now) targets.add(s);
+      }
+    } else {
+      int idx;
+      try {
+        idx = Integer.parseInt(selector);
+      } catch (NumberFormatException e) {
+        return "usage: alarms [detail | fire [due|all|INDEX]]";
+      }
+      if (idx < 0 || idx >= snapshot.size()) {
+        return "error: alarm index " + idx + " out of range (0.." + (snapshot.size() - 1) + ")";
+      }
+      targets.add(snapshot.get(idx));
+    }
+    if (targets.isEmpty()) return "fired 0 (none due at wall=" + wallNow + " elapsed=" + elapsedNow + ")";
+    List<String> fired = new ArrayList<>();
+    List<String> errors = new ArrayList<>();
+    for (ShadowAlarmManager.ScheduledAlarm s : targets) {
+      if (!shadow.getScheduledAlarms().contains(s)) continue;  // cancelled by an earlier alarm in this batch
+      try {
+        shadow.fireAlarm(s);
+        fired.add(describeAlarm(s));
+      } catch (RuntimeException e) {
+        errors.add(describeAlarm(s) + ": " + e);
+      }
+    }
+    String summary = "fired " + fired.size() + (fired.isEmpty() ? "" : ": " + String.join(" ; ", fired));
+    return errors.isEmpty() ? summary : summary + " | errors: " + String.join(" ; ", errors);
   }
 }
