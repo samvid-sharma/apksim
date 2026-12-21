@@ -69,6 +69,10 @@ static char skel[PATH_MAX];      // a folder holding storage/emulated/0, storage
 static size_t skel_len;
 static char skel_real[PATH_MAX];
 static size_t skel_real_len;
+static char data_tmp[PATH_MAX];  // optional host folder mapped at /data/local/tmp (APKSIM_DATA_LOCAL_TMP)
+static size_t data_tmp_len;
+static char data_tmp_real[PATH_MAX];
+static size_t data_tmp_real_len;
 static volatile int active;
 
 // /proc on a Mac: a folder with proc/self and its files, empty, for what only looks (map_proc), and beside it
@@ -96,9 +100,10 @@ static int under(const char *p, const char *root) {
   return strncmp(p, root, n) == 0 && (p[n] == 0 || p[n] == '/');
 }
 
-/** Whether this call's path may be a device one: /storage, /sdcard or /mnt/sdcard, or below them. */
+/** Whether this call's path may be a device one: /storage, /sdcard, /mnt/sdcard, or mapped /data/local/tmp. */
 static int device_path(const char *p) {
-  return p && p[0] == '/' && (under(p, "/storage") || under(p, "/sdcard") || under(p, "/mnt/sdcard"));
+  return p && p[0] == '/' && (under(p, "/storage") || under(p, "/sdcard") || under(p, "/mnt/sdcard")
+      || (data_tmp_len && under(p, "/data/local/tmp")));
 }
 
 #define CPU_DIR "/sys/devices/system/cpu"
@@ -188,7 +193,15 @@ static const char *map(const char *p, char *buf) {
   if (proc_path(p)) return map_proc(p, buf);
   if (font_path(p)) return join(buf, fonts, fonts_len, under(p, FONTS) ? p + strlen(FONTS) : "/fonts.xml") ? buf : p;
   if (ca_path(p)) return ca_ready() && join(buf, ca, ca_len, p + strlen(under(p, CACERTS) ? CACERTS : CACERTS_OLD)) ? buf : p;
-  if (!active || !device_path(p)) return p;
+  if (!device_path(p)) return p;
+  if (data_tmp_len && under(p, "/data/local/tmp")) {
+    char f[PATH_MAX];
+    if (!fold(p, f)) return p;
+    if (under(f, "/data/local/tmp")) return join(buf, data_tmp, data_tmp_len, f + strlen("/data/local/tmp")) ? buf : p;
+    memcpy(buf, f, strlen(f) + 1);
+    return buf;
+  }
+  if (!active) return p;
   char d[PATH_MAX], f[PATH_MAX];
   const char *src = p;
   for (size_t i = 0; i < sizeof ALIASES / sizeof ALIASES[0]; i++) {
@@ -222,6 +235,8 @@ static void unmap(char *out) {
   if (proc_on && (swap_prefix(out, proc_root_real, proc_root_real_len, "") || swap_prefix(out, proc_root, proc_root_len, ""))) return;
   if (fonts_on && (swap_prefix(out, fonts_real, fonts_real_len, FONTS) || swap_prefix(out, fonts, fonts_len, FONTS))) return;
   if (ca_len && (swap_prefix(out, ca_real, ca_real_len, CACERTS) || swap_prefix(out, ca, ca_len, CACERTS))) return;
+  if (data_tmp_len && (swap_prefix(out, data_tmp_real, data_tmp_real_len, "/data/local/tmp")
+      || swap_prefix(out, data_tmp, data_tmp_len, "/data/local/tmp"))) return;
   if (!active) return;
   if (swap_prefix(out, host_real, host_real_len, DEVICE_ROOT) || swap_prefix(out, host, host_len, DEVICE_ROOT)) return;
   if (swap_prefix(out, skel_real, skel_real_len, "") || swap_prefix(out, skel, skel_len, "")) return;
@@ -1894,11 +1909,15 @@ int symlinkat(const char *p, int fd, const char *q) {
 // Read once, then taken out of the environment: dyld has loaded what it names, and a child process must not inherit it.
 // Where macOS passes DYLD_* on (System Integrity Protection off, as on GitHub's Mac runners), dyld ends every arm64e
 // system command started with it: the JVM's -XX:OnError shell, so a native crash had no summary, or an app's own exec.
+static int set_folder(const char *f, char *dst, size_t *len, char *dst_real, size_t *real_len);
+
 static int was_preloaded;
 __attribute__((constructor)) static void take_preload_variable(void) {
   const char *v = getenv("DYLD_INSERT_LIBRARIES");
   was_preloaded = v && strstr(v, "devicepaths") != NULL;
   if (!was_preloaded) return;
+  const char *dt = getenv("APKSIM_DATA_LOCAL_TMP");
+  if (dt && dt[0] == '/') set_folder(dt, data_tmp, &data_tmp_len, data_tmp_real, &data_tmp_real_len);
   setenv("APKSIM_PRELOADED", v, 1);  // for a cold restart, which execs the next JVM itself (standby.c nativeExec)
   unsetenv("DYLD_INSERT_LIBRARIES");
 }

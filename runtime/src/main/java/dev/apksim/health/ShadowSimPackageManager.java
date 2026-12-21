@@ -42,6 +42,9 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   @Implementation
   @Override
   protected PackageInfo getPackageInfo(String packageName, int flags) throws PackageManager.NameNotFoundException {
+    if ("android".equals(packageName) && getInternalMutablePackageInfo("android") == null) {
+      return syntheticAndroidPackageInfo(Integer.toUnsignedLong(flags));
+    }
     syncPackageInfo(packageName);
     PackageInfo pi = super.getPackageInfo(packageName, flags);
     applySignatures(packageName, Integer.toUnsignedLong(flags), pi);
@@ -62,10 +65,37 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
       String packageName,
       @org.robolectric.annotation.ClassName("android.content.pm.PackageManager$PackageInfoFlags") Object flags)
       throws PackageManager.NameNotFoundException {
+    long flagBits = flags instanceof PackageManager.PackageInfoFlags pif ? pif.getValue() : 0L;
+    if ("android".equals(packageName) && getInternalMutablePackageInfo("android") == null) {
+      return syntheticAndroidPackageInfo(flagBits);
+    }
     syncPackageInfo(packageName);
     PackageInfo pi = super.getPackageInfo(packageName, flags);
-    long flagBits = flags instanceof PackageManager.PackageInfoFlags pif ? pif.getValue() : 0L;
     applySignatures(packageName, flagBits, pi);
+    return pi;
+  }
+
+  private static PackageInfo syntheticAndroidPackageInfo(long flags) {
+    PackageInfo pi = new PackageInfo();
+    pi.packageName = "android";
+    pi.versionName = android.os.Build.VERSION.RELEASE;
+    pi.setLongVersionCode(android.os.Build.VERSION.SDK_INT);
+    android.content.pm.ApplicationInfo ai = new android.content.pm.ApplicationInfo();
+    ai.packageName = "android";
+    ai.uid = Process.SYSTEM_UID;
+    ai.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM;
+    pi.applicationInfo = ai;
+    boolean wantLegacy = (flags & PackageManager.GET_SIGNATURES) != 0;
+    boolean wantInfo = (flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0;
+    if (wantLegacy || wantInfo) {
+      Signature[] sigs = new Signature[] {new Signature("30820122300d06092a864886f70d01010105000382010f00")};
+      if (wantLegacy) pi.signatures = sigs.clone();
+      if (wantInfo) {
+        SigningInfo info = new SigningInfo();
+        org.robolectric.Shadows.shadowOf(info).setSignatures(sigs.clone());
+        pi.signingInfo = info;
+      }
+    }
     return pi;
   }
 
