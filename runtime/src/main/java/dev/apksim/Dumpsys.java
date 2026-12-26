@@ -162,8 +162,26 @@ final class Dumpsys {
     if (focused != null) b.append("  mCurrentFocus=").append(focused).append('\n');
     else if (act != null) b.append("  mCurrentFocus=null\n");
     if (act != null) b.append("  mFocusedApp=").append(record(pkg, act, act.hashCode())).append('\n');
+    try {
+      int toastCount = org.robolectric.shadows.ShadowToast.shownToastCount();
+      long now = System.currentTimeMillis();
+      synchronized (Dumpsys.class) {
+        if (toastCount > lastToastCount) {
+          lastToastCount = toastCount;
+          lastToastShownMs = now;
+        }
+        if (lastToastShownMs > 0 && (now - lastToastShownMs) < 1500L) {
+          b.append("  Window #").append(n++).append(" Window{toast0 u0 Toast}:\n");
+          b.append("    mOwnerUid=").append(UID).append(" mShowToOwnerOnly=true package=").append(pkg).append(" appop=NONE\n");
+          b.append("    mHasSurface=true isReadyForDisplay()=true\n");
+        }
+      }
+    } catch (Throwable ignored) {}
     return b.toString();
   }
+
+  private static int lastToastCount = 0;
+  private static long lastToastShownMs = 0L;
 
   /** dumpsys package [PKG]: the app's package record; any other name is "Unable to find package". */
   static String pkg(String name, Application app) {

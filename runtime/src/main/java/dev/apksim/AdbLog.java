@@ -33,7 +33,7 @@ final class AdbLog {
     return PID;
   }
 
-  private static final int CAPACITY = 20_000;
+  private static final int CAPACITY = Integer.getInteger("apksim.logcat.capacity", 200_000);
   private static final ArrayDeque<Line> ring = new ArrayDeque<>();
   private static long seq;  // lines ever added; the ring holds the last ring.size() of them
   private static volatile PrintStream delegate;
